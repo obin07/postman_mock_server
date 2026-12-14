@@ -1,0 +1,11 @@
+# Postman exports that may contain secrets or real data
+*.postman_environment.json
+*postman_globals.json
+*run-results*.json
+newman/
+
+# Local files
+.env
+node_modules/
+*.log
+.DS_Store

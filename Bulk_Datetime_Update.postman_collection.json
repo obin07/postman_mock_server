@@ -1,0 +1,237 @@
+{
+  "info": {
+    "_postman_id": "b746ac9d-795a-4ecd-8fe6-2b1a15a0677b",
+    "name": "Bulk Datetime Update",
+    "description": "WHAT THIS DOES\nFor each member ID in idList: GET {{baseUrl}}/exampleService/v2/{id}, change data.datetime to today's date (YYYY-MM-DD), PUT the whole record back.\n\nHOW TO RUN\n1. Open this collection's Variables tab.\n2. Set baseUrl (the server address) and idList (member IDs separated by commas). Save.\n3. Open the Collection Runner, set Iterations to 1, click Run.\n4. Open the Postman Console to see each ID's old date -> new date.\n\nORDER OF STEPS\nSteps 1-4: Get record > Pre-request (pick the next ID)\nSteps 5-11: Get record > Post-response (check answer, change the date)\nSteps 12-13: Update record > Pre-request (safety check)\nSteps 14-17: Update record > Post-response (next ID or stop)\n\nGUARDRAILS\n- Leftover body is wiped before every member (step 4).\n- Run stops if a GET fails or returns the wrong member (step 7).\n- PUT is cancelled unless the body's id matches the URL (step 13).\n- Run stops on the first failed PUT (step 15).\n- Member data is kept only during the run and is not saved afterward.\n\nNOTE: Clicking Send on one request does not loop. Use the Collection Runner.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "Get record",
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "// =====================================================================",
+              "// GET RECORD  >  PRE-REQUEST SCRIPT  (runs BEFORE the GET is sent)",
+              "// Job: figure out which member ID to look up next.",
+              "// =====================================================================",
+              "",
+              "// STEP 1 - Look for the \"to-do list\" of IDs from earlier in this run.",
+              "//   pm.variables.get(\"idQueue\") reads a temporary note called idQueue.",
+              "//   On the very first request of a run, this note does not exist yet.",
+              "let queue = pm.variables.get(\"idQueue\");",
+              "",
+              "// STEP 2 - If there is no to-do list yet, make one from idList.",
+              "//   idList is the comma-separated list YOU type in the collection's Variables tab,",
+              "//   for example:  id-one, id-two, id-three",
+              "//   .split(\",\")        -> cuts the text at each comma into separate pieces",
+              "//   .map(s => s.trim()) -> removes extra spaces around each piece",
+              "//   .filter(Boolean)    -> throws away empty pieces (like a stray comma at the end)",
+              "//   JSON.stringify(...) -> turns the list into text so it can be saved",
+              "if (!queue) {",
+              "    queue = JSON.stringify(",
+              "        pm.collectionVariables.get(\"idList\").split(\",\").map(s => s.trim()).filter(Boolean)",
+              "    );",
+              "    pm.variables.set(\"idQueue\", queue);   // save the to-do list for this run only",
+              "}",
+              "",
+              "// STEP 3 - Take the FIRST ID on the to-do list and call it currentId.",
+              "//   JSON.parse(queue) turns the saved text back into a list.",
+              "//   [0] means \"the first item\".",
+              "//   The request URL uses {{currentId}}, so this decides which member gets fetched.",
+              "pm.variables.set(\"currentId\", JSON.parse(queue)[0]);",
+              "",
+              "// STEP 4 - GUARDRAIL: wipe out any body left over from the previous member.",
+              "//   This makes sure one member's data can never be sent to another member.",
+              "pm.variables.unset(\"updatedBody\");",
+              "",
+              "// Note: pm.variables = temporary \"run-only\" notes.",
+              "// They disappear when the run ends, so no member data is left behind."
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "// =====================================================================",
+              "// GET RECORD  >  POST-RESPONSE SCRIPT  (runs AFTER the GET answer comes back)",
+              "// Job: check the answer, change data.datetime to today, get the PUT body ready.",
+              "// =====================================================================",
+              "",
+              "// STEP 5 - Remember which ID we asked for.",
+              "const id = pm.variables.get(\"currentId\");",
+              "",
+              "// STEP 6 - Read the member record out of the response.",
+              "//   pm.response.code          -> the status number (200 means OK)",
+              "//   pm.response.json()        -> turns the response text into an object",
+              "//   .data                     -> the member record inside the response",
+              "//   If the status is not 200, we set record to null (meaning \"nothing\").",
+              "const record = pm.response.code === 200 ? pm.response.json().data : null;",
+              "",
+              "// STEP 7 - GUARDRAIL: stop everything if the answer looks wrong.",
+              "//   We stop if ANY of these is true:",
+              "//     !record                         -> no member record came back",
+              "//     String(record.id) !== id        -> the record is for a DIFFERENT ID than we asked for",
+              "//     !(\"datetime\" in record)         -> the record has no datetime field",
+              "if (!record || String(record.id) !== id || !(\"datetime\" in record)) {",
+              "    console.error(`STOPPED at ${id}: GET failed or returned the wrong record`);",
+              "    pm.variables.unset(\"idQueue\");          // throw away the rest of the to-do list",
+              "    pm.execution.setNextRequest(null);      // null = end the run now, send nothing else",
+              "} else {",
+              "",
+              "    // STEP 8 - Build today's date as YYYY-MM-DD (no time).",
+              "    //   new Date()          -> right now, from your computer's clock",
+              "    //   getFullYear()       -> e.g. 2026",
+              "    //   getMonth() + 1      -> month number (JavaScript counts months from 0, so we add 1)",
+              "    //   getDate()           -> day of the month",
+              "    //   padStart(2, \"0\")    -> adds a leading zero so 5 becomes 05",
+              "    const d = new Date();",
+              "    const today = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, \"0\")}-${String(d.getDate()).padStart(2, \"0\")}`;",
+              "",
+              "    // STEP 9 - Write a before/after line in the Postman Console so you can see the change.",
+              "    console.log(`${id}: ${record.datetime} -> ${today}`);",
+              "",
+              "    // STEP 10 - Change ONLY the datetime field. Every other field stays exactly as it was.",
+              "    record.datetime = today;",
+              "",
+              "    // STEP 11 - Save the whole updated record as text for the PUT to send.",
+              "    //   The PUT body is just {{updatedBody}}, so this becomes the request body.",
+              "    pm.variables.set(\"updatedBody\", JSON.stringify(record));",
+              "",
+              "    // No setNextRequest here, so Postman simply moves on to \"Update record\".",
+              "}"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/exampleService/v2/{{currentId}}",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "exampleService",
+            "v2",
+            "{{currentId}}"
+          ]
+        },
+        "description": "Fetches one member. Pre-request = steps 1-4 (pick the ID). Post-response = steps 5-11 (check the answer and change data.datetime to today)."
+      }
+    },
+    {
+      "name": "Update record",
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "// =====================================================================",
+              "// UPDATE RECORD  >  PRE-REQUEST SCRIPT  (runs BEFORE the PUT is sent)",
+              "// Job: last safety check before anything gets changed.",
+              "// =====================================================================",
+              "",
+              "// STEP 12 - Read the body that step 11 saved.",
+              "//   If nothing was saved, \"null\" is used, which means \"nothing\".",
+              "const body = JSON.parse(pm.variables.get(\"updatedBody\") || \"null\");",
+              "",
+              "// STEP 13 - GUARDRAIL: only send the PUT if the body belongs to this exact ID.",
+              "//   If the body is missing, or its id does not match the ID in the URL,",
+              "//   pm.execution.skipRequest() cancels the PUT. Nothing is changed.",
+              "if (!body || String(body.id) !== pm.variables.get(\"currentId\")) {",
+              "    pm.execution.skipRequest();",
+              "}"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "// =====================================================================",
+              "// UPDATE RECORD  >  POST-RESPONSE SCRIPT  (runs AFTER the PUT answer comes back)",
+              "// Job: decide whether to do the next ID or stop.",
+              "// =====================================================================",
+              "",
+              "// STEP 14 - Get the to-do list and cross off the ID we just finished.",
+              "//   .shift() removes the first item from the list.",
+              "const ids = JSON.parse(pm.variables.get(\"idQueue\"));",
+              "ids.shift();",
+              "",
+              "// STEP 15 - GUARDRAIL: if the PUT failed, stop the whole run.",
+              "//   200 and 204 are the normal \"success\" codes for a PUT.",
+              "//   [200, 204].includes(...) asks \"is the status one of these?\"  The ! means \"NOT\".",
+              "if (![200, 204].includes(pm.response.code)) {",
+              "    console.error(`STOPPED: PUT failed for ${pm.variables.get(\"currentId\")}`);",
+              "    pm.variables.unset(\"idQueue\");          // the IDs after this one are NOT touched",
+              "    pm.execution.setNextRequest(null);      // end the run",
+              "",
+              "// STEP 16 - If there are IDs left, save the shorter list and go back to \"Get record\".",
+              "} else if (ids.length) {",
+              "    pm.variables.set(\"idQueue\", JSON.stringify(ids));",
+              "    pm.execution.setNextRequest(\"Get record\");   // must match the request name exactly",
+              "",
+              "// STEP 17 - If the list is empty, every ID is done. End the run.",
+              "} else {",
+              "    pm.variables.unset(\"idQueue\");",
+              "    console.log(\"Done.\");",
+              "    pm.execution.setNextRequest(null);",
+              "}"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "PUT",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{{updatedBody}}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "url": {
+          "raw": "{{baseUrl}}/exampleService/v2/{{currentId}}",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "exampleService",
+            "v2",
+            "{{currentId}}"
+          ]
+        },
+        "description": "Sends the whole member record back with the new date. Body is {{updatedBody}} (built in step 11). Pre-request = steps 12-13 (safety check). Post-response = steps 14-17 (next ID or stop)."
+      }
+    }
+  ],
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:3000",
+      "description": "Server address. Change this for the real API."
+    },
+    {
+      "key": "idList",
+      "value": "3f2b8c1e-7a4d-4e9b-9c21-5d6f8a0b1c23,a9d47e02-1b6c-4f3a-8e5d-2c7b9f1e4a60,c51e6f88-4d20-4b7e-a1f3-9e8d7c6b5a41",
+      "description": "Member IDs to update, separated by commas."
+    }
+  ]
+}
